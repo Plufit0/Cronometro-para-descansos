@@ -1,0 +1,114 @@
+============================================================
+ COMO CREAR TU PROPIA VERSION DEL CRONOMETRO
+ (Guia paso a paso para no programadores)
+============================================================
+
+Vas a generar un archivo .exe con tu logo y tus sonidos.
+Despues podes usarlo o repartirlo libremente: queda como un único
+archivo, no necesita ningun extra ni instalar nada.
+
+Tiempo total: 3-5 minutos.
+
+
+--- PASO 1: Instalar Python (solo la primera vez) -----------
+
+Es el motor que se usa para compilar.
+
+  1. Entra a https://www.python.org/downloads/
+  2. Descarga la version mas reciente (boton amarillo grande).
+  3. Al abrir el instalador, MUY IMPORTANTE: tilda la opcion
+     "Add Python to PATH" antes de hacer click en "Install Now".
+     (Es una casilla chica abajo de todo. Si no la tildas,
+     despues no funciona.)
+  4. Click en "Install Now" y espera.
+
+
+--- PASO 2: Descargar este proyecto -------------------------
+
+  1. En la pagina de GitHub donde estas leyendo esto, busca
+     el boton verde que dice "Code".
+  2. Click ahi y elegi "Download ZIP".
+  3. Se descarga un archivo .zip. Descomprimilo (click derecho
+     -> "Extraer todo") en una carpeta cualquiera.
+
+
+--- PASO 3 (opcional): Poner tu logo -------------------------
+
+Adentro de la carpeta vas a ver un archivo llamado
+"branding_00.jpg" — es un placeholder vacio.
+
+Para usar tu propio logo:
+
+  1. Borra "branding_00.jpg".
+  2. Copia tu imagen ahi adentro.
+  3. Renombrala asi: "branding_NN.jpg" donde NN es la opacidad
+     que queres (de 0 a 100). Tambien aceptamos .png y .jpeg.
+
+  Ejemplos:
+    branding_25.jpg  -> tu logo se vera con 25% de opacidad
+    branding_60.png  -> tu logo se vera con 60% de opacidad
+    branding.jpg     -> opacidad default (35%)
+
+La imagen ideal es cuadrada, pero si es rectangular se va a
+forzar a cuadrado. 
+
+--- PASO 4 (opcional): Cambiar las canciones ----------------
+
+Adentro de la carpeta vas a ver "Cancion_1.wav" y "Cancion_2.wav".
+Si queres reemplazarlas:
+
+  1. Borra una o las dos.
+  2. Copia tus canciones ahi adentro.
+  3. Renombralas para que se llamen exactamente "Cancion_1.wav"
+     y "Cancion_2.wav".
+
+IMPORTANTE: solo se acepta el formato .wav (no .mp3 ni otros).
+Cuando termina el descanso, la app elige una al azar y
+reproduce SOLO los primeros 5 segundos.
+
+
+--- PASO 5: Compilar el .exe --------------------------------
+
+Hace doble click al archivo "build.bat" de la carpeta.
+
+Se va a abrir una ventana negra de consola. Va a decir cosas
+como "Instalando dependencias..." y "Compilando el ejecutable...".
+
+La primera vez tarda mas (1 a 3 minutos) porque descarga las
+herramientas necesarias (~150 MB). Las proximas veces tarda
+unos 30 segundos.
+
+Cuando termina, la ventana se cierra.
+
+
+--- PASO 6: Buscar tu .exe ----------------------------------
+
+Adentro de la carpeta se crearon dos nuevas:
+  - "build"  -> archivos temporales, podes borrarla.
+  - "dist"   -> aca esta tu .exe!
+
+Tu archivo es: dist\Cronometro.exe
+
+Copialo a donde quieras (escritorio, pendrive, otra PC).
+Ya tiene todo adentro (logo + canciones). No necesita Python
+ni nada mas para funcionar.
+
+
+============================================================
+ PROBLEMAS COMUNES
+============================================================
+
+* "Windows Defender bloqueo el archivo"
+  Es un falso positivo comun cuando compilas con PyInstaller.
+  Click en "Mas informacion" -> "Ejecutar de todas formas".
+
+* "El sistema no puede encontrar el archivo especificado" al
+  correr build.bat:
+  No instalaste Python o no tildaste "Add Python to PATH" en
+  el paso 1. Reinstala Python tildando esa opcion.
+
+* La ventana negra se cierra sola sin mostrar nada:
+  Abrila desde el explorador de Windows (doble click), no
+  desde otro programa. Si igual se cierra, abri una "Simbolo
+  del sistema" (cmd), arrastra el build.bat ahi adentro y
+  apreta Enter — asi ves los errores.

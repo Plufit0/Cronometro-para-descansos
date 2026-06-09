@@ -1,0 +1,20 @@
+# ============================================================
+# Cronómetro de descanso - Requisitos
+# ============================================================
+#
+# Si solo querés USAR la app:
+#   No necesitás nada. Descargá el archivo .exe desde la sección
+#   "Releases" del repositorio y abrilo con doble click. Listo.
+#
+# Si querés EDITAR el código o GENERAR tu propio .exe:
+#   Necesitás Python 3.10 o superior. Después:
+#     - Para correr el código directo:  pip install PySide6
+#     - Para compilar el .exe:          doble click a build.bat
+#       (build.bat instala todo y compila solo, no hace falta
+#       que corras este archivo a mano)
+#
+# Las dependencias pinneadas, por si las necesitás:
+# ------------------------------------------------------------
+
+PySide6>=6.5
+pyinstaller>=6.0
