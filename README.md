@@ -37,7 +37,7 @@ Poné una imagen llamada `branding_NN.jpg` (o `.png`) en la carpeta del proyecto
 | `branding_60.png`  | 60 %     |
 | `branding.jpg`     | 35 % (default si no ponés número) |
 
-La imagen se fuerza a cuadrado y se ubica detrás del reloj/dígitos. Formatos aceptados: `.jpg`, `.jpeg`, `.png`. Sin imagen, el reloj queda limpio. Para cambiar el logo después de compilar, reemplazá el archivo y volvé a correr `build.bat`.
+La imagen se fuerza a cuadrado y se ubica detrás de la aguja y de los dígitos, así nunca los tapa. El `branding_00.jpg` que viene en la carpeta es un ejemplo vacío: podés borrarlo o dejarlo, no interfiere con tu logo. Formatos aceptados: `.jpg`, `.jpeg`, `.png`. Sin imagen, el reloj queda limpio. Para cambiar el logo después de compilar, reemplazá el archivo y volvé a correr `build.bat`.
 
 ## Personalizar los sonidos
 
@@ -50,18 +50,37 @@ Solo se admite formato `.wav`. Cada vez que termina el descanso, la app elige un
 
 ## Cómo se usa
 
-1. Doble click al `.exe`. Configurás cuántos minutos dura tu descanso y arranca.
-2. Mientras corre, el reloj se va tiñendo gradualmente: calmo → ámbar → rojo.
-3. Cuando se acaba el tiempo, suena el fragmento de música.
-4. Click derecho sobre el reloj abre el menú (reconfigurar, minimizar, salir).
-5. El botón 📌 fija la ventana en modo translúcido con click-through: queda flotando sin estorbar.
+1. Doble click al `.exe`. Escribís cuántos minutos dura tu descanso (ahí mismo ves a qué hora volvés), apretás **Empezar** y ya está corriendo.
+2. Mientras corre, los dígitos muestran el tiempo transcurrido y abajo cuánto te queda. El reloj se va tiñendo gradualmente: calmo → ámbar → rojo.
+3. En los últimos 30 segundos hay un beep corto cada 2 segundos. Cuando se acaba el tiempo, suena el fragmento de música y la cuenta sigue en rojo (`+01:05`) para que sepas cuánto te pasaste.
+4. Al volver, apretás el botón del reloj (arriba a la derecha). Si lo apretás de nuevo después de un descanso terminado, arranca otro de cero.
+5. Si volviste antes, pausás y aparece el botón ↺ para volver a cero.
+
+Otras cosas útiles:
+
+- **Click derecho** sobre el reloj abre el menú: pausar, volver a cero, reconfigurar, minimizar, fijar, salir.
+- **Reconfigurar** no frena el descanso en curso. *Aplicar sin cortar el descanso* cambia los minutos, el sonido o la vista sin perder la cuenta.
+- **Fijar** (el pin de arriba a la izquierda) deja la ventana translúcida y los clics la atraviesan: queda flotando sin estorbar. Si te pasás del tiempo se vuelve bien visible. Para desfijarla: click derecho en el ícono junto a la hora de Windows → *Desfijar ventana*.
+- **Minimizar** la esconde en el ícono junto a la hora, que se va llenando con el descanso. Un click ahí la trae de vuelta, y al terminar el tiempo vuelve sola.
+- **Silenciar todos los sonidos** apaga la música y los beeps.
+- El reloj se arrastra a donde quieras y se acuerda del lugar. También sigue contando bien si la PC se suspende.
 
 ## Dos modos de visualización
 
 - **Reloj** *(default)*: la cara analógica con aguja que gira completando una vuelta al terminar el descanso.
 - **Compacto**: tarjeta digital chica, para quien prefiere ocupar menos pantalla.
 
-Se elige al iniciar la app o desde el menú "Reconfigurar".
+Se elige al iniciar la app o desde el menú "Reconfigurar", y cambia en el momento.
+
+## Para quien toque el código
+
+```
+pip install PySide6
+python cronometro.py
+python -m unittest discover -s tests
+```
+
+En cada cambio, GitHub Actions corre las pruebas en Windows, compila con `build.bat` y usa el `.exe` resultante. No publica ningún ejecutable: solo guarda las capturas.
 
 ## Licencia
 

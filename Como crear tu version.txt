@@ -35,7 +35,8 @@ Es el motor que se usa para compilar.
 --- PASO 3 (opcional): Poner tu logo -------------------------
 
 Adentro de la carpeta vas a ver un archivo llamado
-"branding_00.jpg" — es un placeholder vacio.
+"branding_00.jpg" — es un placeholder vacio (si te lo olvidas
+ahi, no pasa nada: se usa tu logo igual).
 
 Para usar tu propio logo:
 
@@ -78,7 +79,8 @@ La primera vez tarda mas (1 a 3 minutos) porque descarga las
 herramientas necesarias (~150 MB). Las proximas veces tarda
 unos 30 segundos.
 
-Cuando termina, la ventana se cierra.
+Cuando termina dice "Listo!". Apreta cualquier tecla y la
+ventana se cierra.
 
 
 --- PASO 6: Buscar tu .exe ----------------------------------
@@ -102,8 +104,7 @@ ni nada mas para funcionar.
   Es un falso positivo comun cuando compilas con PyInstaller.
   Click en "Mas informacion" -> "Ejecutar de todas formas".
 
-* "El sistema no puede encontrar el archivo especificado" al
-  correr build.bat:
+* "No se encontro Python 3.10 o superior" al correr build.bat:
   No instalaste Python o no tildaste "Add Python to PATH" en
   el paso 1. Reinstala Python tildando esa opcion.
 
