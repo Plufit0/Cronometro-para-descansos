@@ -1,0 +1,76 @@
+name: Probar en Windows
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "**.txt", "**.gif"]
+  pull_request:
+    paths-ignore: ["**.md", "**.txt", "**.gif"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  codigo:
+    name: Pruebas y capturas
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: antes
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install --quiet PySide6
+      - name: Pruebas
+        run: python -B -m unittest discover -s tests -v
+      - name: Capturas de antes (main) y de ahora
+        if: always()
+        run: |
+          python tests/capturas.py antes capturas/antes
+          python tests/capturas.py . capturas/ahora
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          retention-days: 14
+
+  exe:
+    name: build.bat y uso del .exe
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Compilar igual que un usuario
+        shell: cmd
+        run: build.bat < nul
+      - name: Usar el .exe de verdad
+        run: |
+          python -m pip install --quiet pillow
+          python tests/usar_exe.py dist/Cronometro.exe capturas/exe
+      # El .exe no se publica: cada uno arma el suyo. Solo se guardan las capturas.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-exe
+          path: capturas
+          retention-days: 14

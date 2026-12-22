@@ -1,0 +1,2 @@
+# Los .bat necesitan fin de línea de Windows, también en el ZIP de GitHub
+*.bat -text
