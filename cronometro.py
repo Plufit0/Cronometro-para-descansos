@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QTimer, QEvent, QByteArray, QUrl, QRect, QRectF
 from PySide6.QtGui import (
-    QFont, QIcon, QPixmap, QPainter, QColor, QPainterPath, QBrush, QPen,
+    QFont, QFontMetrics, QIcon, QPixmap, QPainter, QColor, QPainterPath, QBrush, QPen,
     QPalette, QGuiApplication,
 )
 from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
@@ -230,7 +230,7 @@ GLYPH_PAUSE = ('<path d="M349.5 89 V103 M358.5 89 V103" stroke="#10131a" '
 
 # Placa donde van los dígitos: mitad de abajo de la esfera, para que el eje de la
 # aguja no tape los dos puntos. (x, y, ancho, alto) en coords SVG.
-PLATE = (100.0, 288.0, 200.0, 92.0)
+PLATE = (90.0, 288.0, 220.0, 90.0)
 
 # Branding: imagen opcional como watermark DENTRO de la esfera del reloj.
 # El nombre del archivo codifica la opacidad: branding_NN.jpg (NN = 0-100).
@@ -871,8 +871,8 @@ class StopwatchWindow(QWidget):
         # Centro del reloj en coords-widget (el SVG mantiene aspect ratio)
         scale, off_x, off_y = self._geometry()
         x, y, w, h = (v * scale for v in PLATE)
-        self.time_lbl.setGeometry(int(off_x + x - w * 0.2), int(off_y + y),
-                                  int(w * 1.4), int(h * 0.67))
+        self.time_lbl.setGeometry(int(off_x + x - w * 0.15), int(off_y + y),
+                                  int(w * 1.3), int(h * 0.67))
         self.sub_lbl.setGeometry(int(off_x + x), int(off_y + y + h * 0.64),
                                  int(w), int(h * 0.34))
         # Pin pegado al borde sup-izq del reloj (espejo del botón sup-derecho) y
@@ -928,15 +928,22 @@ class StopwatchWindow(QWidget):
                          self._branding_pix, QRectF(self._branding_pix.rect()))
             p.restore()
 
-        # 4) Aguja
-        self._needle.render(p, area)
-
-        # 5) Placa de los dígitos: del color de la cara, casi opaca
+        # 4) Aguja, sin pisar la placa de los dígitos
         x, y, w, h = PLATE
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(*bg, 242))
-        p.drawRoundedRect(QRectF(off_x + x * scale, off_y + y * scale,
-                                 w * scale, h * scale), 12 * scale, 12 * scale)
+        plate = QPainterPath()
+        plate.addRoundedRect(QRectF(off_x + x * scale, off_y + y * scale,
+                                    w * scale, h * scale), 12 * scale, 12 * scale)
+        rest = QPainterPath()
+        rest.addRect(QRectF(self.rect()))
+        p.save()
+        p.setClipPath(rest.subtracted(plate))
+        self._needle.render(p, area)
+        p.restore()
+
+        # 5) Con logo, la placa lo oscurece un poco: se sigue viendo y los
+        #    dígitos se leen igual. Sin logo no hace falta pintarla.
+        if self._branding_pix is not None:
+            p.fillPath(plate, QColor(*bg, 150))
         p.end()
 
     # ── Timers ───────────────────────────────────────────────────────────────
@@ -1163,9 +1170,15 @@ class StopwatchWindow(QWidget):
         self.act_pin.setText("Desfijar ventana" if self.pinned else "Fijar ventana")
 
         # Dígitos: el tamaño baja solo si no entran (+100:00 en adelante)
-        base = 42 if self.mode == "compact" else 30
-        size = min(base, base * 6 // len(digits))
-        self.time_lbl.setFont(QFont("Consolas", size, QFont.Weight.Bold))
+        if self.mode == "compact":
+            size, room = 42, self.width() - 24
+        else:
+            size, room = 30, PLATE[2] * 1.1 * self._geometry()[0]
+        font = QFont("Consolas", size, QFont.Weight.Bold)
+        need = QFontMetrics(font).horizontalAdvance(digits)
+        if need > room:
+            font.setPointSizeF(size * room / need * 0.98)
+        self.time_lbl.setFont(font)
         self.time_lbl.setText(digits)
         self.sub_lbl.setText(sub)
 

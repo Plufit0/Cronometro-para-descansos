@@ -1,6 +1,7 @@
 """Pruebas del cronómetro:  python -m unittest discover -s tests
 
-No usan la pantalla, no suenan y no tocan la configuración guardada.
+No suenan y no tocan la configuración guardada. En Windows abren ventanas por un
+instante; en Linux no usan la pantalla.
 """
 import json
 import os
@@ -11,7 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform != "win32":     # en Windows se prueba con ventanas de verdad
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
