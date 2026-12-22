@@ -299,6 +299,52 @@ class Configuracion(Base):
             self.assertEqual(c.load_config(), default, text)
 
 
+class Rendimiento(Base):
+    """Queda abierto todo el día: en cada segundo solo se rehace lo que cambió."""
+
+    def test_no_rehace_iconos_ni_estilos_iguales(self):
+        for mode in ("clock", "compact"):
+            with self.subTest(mode):
+                w = self.window(mode=mode)
+                w._start()
+                self.advance(w, 1)
+                still = w.card if mode == "compact" else w.time_lbl
+                with mock.patch.object(c, "line_icon", wraps=c.line_icon) as icons, \
+                        mock.patch.object(still, "setStyleSheet") as style:
+                    for _ in range(60):
+                        self.advance(w, 1)
+                    icons.assert_not_called()
+                    style.assert_not_called()
+                self.assertEqual(w.time_lbl.text(), "01:01")
+                with mock.patch.object(c, "line_icon", wraps=c.line_icon) as icons:
+                    w._toggle()
+                    self.assertTrue(icons.called)       # al pausar sí cambian
+
+    def test_la_bandeja_titila_sin_hacer_copias(self):
+        w = self.window()
+        w._start()
+        w._minimize()
+        with mock.patch.object(c, "make_tray_icon", wraps=c.make_tray_icon) as icons, \
+                mock.patch.object(w.tray, "setIcon", create=True) as shown:
+            for _ in range(20):
+                w._blink_tray()
+        self.assertEqual(shown.call_count, 20)
+        self.assertLessEqual(icons.call_count, 2)
+
+    def test_el_logo_se_achica_una_sola_vez(self):
+        w = self.window(mode="compact")
+        pix = c.QPixmap(900, 600)
+        pix.fill(Qt.GlobalColor.red)
+        w.card.set_branding(pix, 0.5)
+        w.card.grab()
+        first = w.card._scaled
+        w.card.grab()
+        self.assertIs(w.card._scaled, first)
+        w.resize(300, 200)
+        w.card.grab()
+        self.assertEqual(w.card._scaled.width(), 200)
+
+
 class Logo(unittest.TestCase):
     def test_el_archivo_de_ejemplo_no_tapa_al_logo(self):
         with tempfile.TemporaryDirectory() as d, \

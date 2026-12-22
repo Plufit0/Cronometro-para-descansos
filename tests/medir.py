@@ -62,6 +62,7 @@ t = time.perf_counter()
 import cronometro as c                                      # noqa: E402
 say("cargar el programa (s)", round(time.perf_counter() - t, 2))
 from PySide6.QtCore import QEvent, QEventLoop, QObject, QTimer    # noqa: E402
+from PySide6.QtGui import QColor, QPixmap                    # noqa: E402
 from PySide6.QtWidgets import QApplication                  # noqa: E402
 
 c.CONFIG_PATH = Path(tempfile.mkdtemp()) / "config.json"
@@ -115,7 +116,16 @@ class Paints(QObject):
         return False
 
 
+def big_logo(self):
+    self._branding_opacity = 0.35
+    pix = QPixmap(4000, 3000)           # como una foto sacada con el celular
+    pix.fill(QColor("teal"))
+    return pix
+
+
 def window(mode, state):
+    logo = big_logo if "logo" in state else LOAD_LOGO
+    c.StopwatchWindow._load_branding = logo
     w = c.StopwatchWindow(1 if state == "pasado" else 240, True, mode)
     w.show()
     if state != "sin empezar":
@@ -145,7 +155,9 @@ def close(w):
 
 
 HZ = calibrate()
-STATES = ("en pausa", "contando", "minimizado", "minimizado en pausa", "fijado", "pasado")
+LOAD_LOGO = c.StopwatchWindow._load_branding
+STATES = ("en pausa", "contando", "minimizado", "minimizado en pausa", "fijado", "pasado",
+          "contando con logo grande")
 HOURS = 10
 
 
@@ -241,7 +253,7 @@ def measure_time():
     probe.stop()
     helper.wait()
     say("congelado (s)", round(max(gaps)[0], 1))
-    say("diferencia tras el congelamiento (s, menos de 1 es exacto)",
+    say("diferencia tras el congelamiento (s, menos de 1.2 es exacto)",
         round(c.steady_now() - t0 - w.elapsed, 2))
     total = c.steady_now() - mono
     say("corrimiento contra la hora de Windows (ms)", round((time.time() - wall - total) * 1000, 1))

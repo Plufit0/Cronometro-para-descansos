@@ -23,6 +23,18 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+# El .exe se desempaca entero cada vez que se abre. Esto PySide6 lo suma solo y el
+# cronómetro no lo usa: 3D, PDF, teclado en pantalla, conexiones seguras de red y
+# traducciones. Afuera, abre antes y pesa menos.
+UNUSED = re.compile(
+    r'^(PySide6/(opengl32sw|Qt6(Quick|Qml|Pdf|VirtualKeyboard|OpenGL)\w*)\.dll'
+    r'|PySide6/plugins/(platforminputcontexts|tls)/.*'
+    r'|PySide6/plugins/(imageformats/qpdf|platforms/qdirect2d)\.dll'
+    r'|PySide6/translations/.*'
+    r'|(PySide6/)?lib(crypto|ssl)-3-x64\.dll)$', re.IGNORECASE)
+a.binaries = [f for f in a.binaries if not UNUSED.match(f[0].replace('\\', '/'))]
+a.datas = [f for f in a.datas if not UNUSED.match(f[0].replace('\\', '/'))]
 pyz = PYZ(a.pure)
 
 exe = EXE(

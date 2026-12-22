@@ -359,6 +359,12 @@ def app_icon() -> QIcon:
     return icon
 
 
+def set_style(widget: QWidget, css: str):
+    """Cambia el estilo solo si es otro: reaplicar el mismo obliga a redibujar."""
+    if widget.styleSheet() != css:
+        widget.setStyleSheet(css)
+
+
 def apply_dark_theme(app: QApplication):
     """Diálogo y menús con la misma paleta oscura del reloj."""
     app.setStyle("Fusion")
@@ -559,15 +565,19 @@ class BrandingCard(QWidget):
         super().__init__(parent)
         self._bg_color = QColor(28, 33, 44)
         self._branding_pix = None
+        self._scaled = None         # el logo ya achicado al tamaño de la tarjeta
         self._branding_opacity = 0.35
         self._radius = 14
 
     def set_bg_color(self, rgb_tuple):
-        self._bg_color = QColor(*rgb_tuple)
-        self.update()
+        color = QColor(*rgb_tuple)
+        if color != self._bg_color:
+            self._bg_color = color
+            self.update()
 
     def set_branding(self, pix: QPixmap, opacity: float):
         self._branding_pix = pix if pix and not pix.isNull() else None
+        self._scaled = None
         self._branding_opacity = opacity
         self.update()
 
@@ -588,14 +598,15 @@ class BrandingCard(QWidget):
             p.setClipPath(path)
             p.setOpacity(self._branding_opacity)
             side = min(self.width(), self.height())
-            scaled = self._branding_pix.scaled(
-                side, side,
-                Qt.AspectRatioMode.IgnoreAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+            if self._scaled is None or self._scaled.width() != side:
+                self._scaled = self._branding_pix.scaled(
+                    side, side,
+                    Qt.AspectRatioMode.IgnoreAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
             x = (self.width()  - side) // 2
             y = (self.height() - side) // 2
-            p.drawPixmap(x, y, scaled)
+            p.drawPixmap(x, y, self._scaled)
         p.end()
 
 
@@ -619,6 +630,8 @@ class StopwatchWindow(QWidget):
         self._dp     = None          # posición de drag
         self._dlg    = None          # diálogo de reconfigurar, si está abierto
         self._tray_blink_state = True
+        self._act_icon  = None       # íconos ya puestos: rehacerlos en cada segundo
+        self._play_icon = None       # llena la memoria de copias iguales
 
         # El branding se carga siempre — ambos modos lo usan (reloj: dentro del
         # círculo; compacto: detrás del tiempo).
@@ -850,6 +863,7 @@ class StopwatchWindow(QWidget):
         ctrl.setSpacing(6)
 
         self.play_btn = QPushButton(self.card)
+        self._play_icon = None
         self.play_btn.setFixedHeight(28)
         self.play_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -985,6 +999,7 @@ class StopwatchWindow(QWidget):
 
     def _build_tray(self):
         self._tray_key = None
+        self._tray_icons = {}
         if not QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = None
             return
@@ -1166,7 +1181,10 @@ class StopwatchWindow(QWidget):
         self.reset_btn.setVisible(can_reset)
         self.act_reset.setEnabled(self.elapsed > 0)
         self.act_toggle.setText(action)
-        self.act_toggle.setIcon(line_icon("pause" if self.running else "play", TX_CALM))
+        icon = "pause" if self.running else "play"
+        if icon != self._act_icon:
+            self._act_icon = icon
+            self.act_toggle.setIcon(line_icon(icon, TX_CALM))
         self.act_pin.setText("Desfijar ventana" if self.pinned else "Fijar ventana")
 
         # Dígitos: el tamaño baja solo si no entran (+100:00 en adelante)
@@ -1183,7 +1201,7 @@ class StopwatchWindow(QWidget):
         self.sub_lbl.setText(sub)
 
         if self.mode == "compact":
-            self._refresh_compact(bg, tx, text, action)
+            self._refresh_compact(bg, tx, text, action, icon)
         else:
             self._refresh_clock(bg, tx, text)
 
@@ -1203,7 +1221,11 @@ class StopwatchWindow(QWidget):
         key = (color, round(self._ratio() * 60))
         if key != self._tray_key:
             self._tray_key = key
-            self.tray.setIcon(make_tray_icon(color, self._ratio()))
+            if key not in self._tray_icons:
+                if len(self._tray_icons) >= 2:      # al titilar alterna entre dos
+                    self._tray_icons.clear()
+                self._tray_icons[key] = make_tray_icon(color, self._ratio())
+            self.tray.setIcon(self._tray_icons[key])
 
     def _refresh_clock(self, bg, tx, text):
         # Aguja: una vuelta completa = descanso completo
@@ -1222,11 +1244,13 @@ class StopwatchWindow(QWidget):
         self.update()  # dispara paintEvent
 
         for lbl in (self.time_lbl, self.sub_lbl):
-            lbl.setStyleSheet(f"color: {css_rgb(text)}; background: transparent;")
+            set_style(lbl, f"color: {css_rgb(text)}; background: transparent;")
 
-    def _refresh_compact(self, bg, tx, text, action):
+    def _refresh_compact(self, bg, tx, text, action, icon):
         self.play_btn.setText(f" {action}")
-        self.play_btn.setIcon(line_icon("pause" if self.running else "play", text))
+        if (icon, text) != self._play_icon:
+            self._play_icon = (icon, text)
+            self.play_btn.setIcon(line_icon(icon, text))
 
         tx_s = css_rgb(tx)
         r    = self._ratio()
@@ -1250,7 +1274,9 @@ class StopwatchWindow(QWidget):
         # Fondo y branding del card se pintan en BrandingCard.paintEvent;
         # acá solo seteamos el color dinámico y el styling de los hijos.
         self.card.set_bg_color(bg)
-        self.card.setStyleSheet(f"""
+        # La barra, que avanza cada segundo, lleva su propio estilo: así no se
+        # redibuja toda la tarjeta con ella.
+        set_style(self.card, f"""
             QLabel {{ color: {css_rgb(text)}; background: transparent; }}
             QPushButton {{
                 color: {css_rgb(text)};
@@ -1260,8 +1286,8 @@ class StopwatchWindow(QWidget):
             }}
             QPushButton:hover  {{ background: rgba(255,255,255,0.12); }}
             QPushButton:pressed{{ background: rgba(0,0,0,0.30); }}
-            #prog {{ {prog_style} }}
         """)
+        set_style(self.prog, f"#prog {{ {prog_style} }}")
 
     def _hit_button(self, pos) -> bool:
         """True si el click (coords-widget) cae sobre el botón del reloj."""

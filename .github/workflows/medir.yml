@@ -43,6 +43,8 @@ jobs:
           python -X utf8 tests/medir.py --exe dist/Cronometro.exe
           python -X utf8 tests/medir.py --exe antes/dist/Cronometro.exe
           python -X utf8 tests/medir.py --exe dist/Cronometro.exe
+      - name: Dependencias
+        run: python -X utf8 .github/deps.py
       - name: Contenido
         run: |
           python -X utf8 -c "from PyInstaller.archive.readers import CArchiveReader as R; r=R('dist/Cronometro.exe'); t=sorted(((v[1],v[2],k) for k,v in r.toc.items()),reverse=True); print(sum(x[0] for x in t)/1e6,sum(x[1] for x in t)/1e6,len(t)); [print(*x) for x in t[:70]]"
