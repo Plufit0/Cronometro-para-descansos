@@ -7,20 +7,23 @@ permissions:
 jobs:
   codigo:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: {parte: [reloj, compacto, hora, horas-reloj, horas-compacto, horas-minimizado]}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, ref: dc7fc11, path: antes}
+        with: {persist-credentials: false, ref: dc7fc11d28b62f91500ff97294ca7e5a5075e0bc, path: antes}
       - uses: actions/setup-python@v5
         with: {python-version: "3.13", cache: pip}
       - run: python -m pip install --quiet PySide6
       - run: powercfg /a; exit 0
       - name: Antes
-        run: python -X utf8 tests/medir.py antes
+        run: python -X utf8 tests/medir.py antes ${{ matrix.parte }}
       - name: Ahora
-        run: if ((Get-FileHash cronometro.py).Hash -ne (Get-FileHash antes/cronometro.py).Hash) { python -X utf8 tests/medir.py . } else { exit 0 }
+        run: if ((Get-FileHash cronometro.py).Hash -ne (Get-FileHash antes/cronometro.py).Hash) { python -X utf8 tests/medir.py . ${{ matrix.parte }} } else { exit 0 }
   exe:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -28,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, ref: dc7fc11, path: antes}
+        with: {persist-credentials: false, ref: dc7fc11d28b62f91500ff97294ca7e5a5075e0bc, path: antes}
       - uses: actions/setup-python@v5
         with: {python-version: "3.13", cache: pip}
       - shell: cmd

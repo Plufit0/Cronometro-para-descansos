@@ -1,6 +1,6 @@
 """Mide cuánto gasta el cronómetro (Windows). No es una prueba: informa números.
 
-    python tests/medir.py CARPETA_DEL_PROGRAMA            procesador, redibujos, memoria y hora
+    python tests/medir.py CARPETA_DEL_PROGRAMA PARTE      una parte (ver PARTS), 1 a 2 minutos
     python tests/medir.py --exe dist/Cronometro.exe       cuánto tarda en abrir el .exe
 
 Sirve con versiones anteriores, para comparar antes y después en la misma máquina.
@@ -29,7 +29,7 @@ def say(name, value):
 
 # ── Apertura del .exe ────────────────────────────────────────────────────────
 
-def measure_exe(exe: Path, times=8):
+def measure_exe(exe: Path, times=6):
     home = tempfile.mkdtemp()
     env = {**os.environ, "USERPROFILE": home}
     took = []
@@ -145,112 +145,114 @@ def close(w):
 
 
 HZ = calibrate()
-CASES = [(m, s) for m in ("clock", "compact") for s in
-         ("en pausa", "contando", "minimizado", "minimizado en pausa", "fijado", "pasado")]
+STATES = ("en pausa", "contando", "minimizado", "minimizado en pausa", "fijado", "pasado")
+HOURS = 10
 
-dlg = c.SetupDialog(30)
-dlg.show()
-spin(2)
-n = cycles()
-spin(20)
-say("procesador, ventana de inicio (% de un núcleo)", round((cycles() - n) / HZ / 20 * 100, 3))
-dlg.close()
 
-for mode, state in CASES:
-    t = time.perf_counter()
-    w = window(mode, state)
-    opened = time.perf_counter() - t
-    spin(3)
-    if (mode, state) == ("clock", "en pausa"):
-        say("bandeja", bool(w.tray))
-        say("armar el reloj (s)", round(opened, 3))
-    n, t = cycles(), time.perf_counter()
-    spin(20)
-    say(f"procesador, {mode} {state} (% de un núcleo)",
-        round((cycles() - n) / HZ / (time.perf_counter() - t) * 100, 3))
-    icons = collections.Counter()
-    if w.tray:
-        original = w._paint_tray
+def measure_dialog():
+    dlg = c.SetupDialog(30)
+    dlg.show()
+    spin(2)
+    n = cycles()
+    spin(12)
+    say("procesador, ventana de inicio (% de un núcleo)", round((cycles() - n) / HZ / 12 * 100, 3))
+    dlg.close()
 
-        def spy(color, original=original, w=w):
-            before = w._tray_key
-            original(color)
-            icons["n"] += before != w._tray_key
-        w._paint_tray = spy
-    refreshes = collections.Counter()
-    refresh = w._refresh
 
-    def count(refresh=refresh):
-        refreshes["n"] += 1
-        refresh()
-    w._refresh = count
-    paints = Paints()
-    app.installEventFilter(paints)
-    spin(10)
-    app.removeEventFilter(paints)
-    say(f"redibujos en 10 s, {mode} {state}",
-        f"{sum(paints.n.values())} {dict(paints.n)} · refrescos {refreshes['n']} "
-        f"· ícono bandeja {icons['n']}")
-    close(w)
+def measure_use(mode):
+    for state in STATES:
+        t = time.perf_counter()
+        w = window(mode, state)
+        opened = time.perf_counter() - t
+        spin(3)
+        if (mode, state) == ("clock", "en pausa"):
+            say("bandeja", bool(w.tray))
+            say("armar el reloj (s)", round(opened, 3))
+        n, t = cycles(), time.perf_counter()
+        spin(12)
+        say(f"procesador, {mode} {state} (% de un núcleo)",
+            round((cycles() - n) / HZ / (time.perf_counter() - t) * 100, 3))
+        icons = collections.Counter()
+        if w.tray:
+            original = w._paint_tray
+
+            def spy(color, original=original, w=w):
+                before = w._tray_key
+                original(color)
+                icons["n"] += before != w._tray_key
+            w._paint_tray = spy
+        refreshes = collections.Counter()
+        refresh = w._refresh
+
+        def count(refresh=refresh):
+            refreshes["n"] += 1
+            refresh()
+        w._refresh = count
+        paints = Paints()
+        app.installEventFilter(paints)
+        spin(6)
+        app.removeEventFilter(paints)
+        say(f"redibujos en 6 s, {mode} {state}",
+            f"{sum(paints.n.values())} {dict(paints.n)} · refrescos {refreshes['n']} "
+            f"· ícono bandeja {icons['n']}")
+        close(w)
+
 
 # ── La hora: atraso en pantalla, congelamiento y relojes del sistema ─────────
 
-say("reloj de Python", time.get_clock_info("monotonic").implementation)
-w = window("clock", "contando")
-spin(1)
-wall, mono, tick, t0 = time.time(), c.steady_now(), k32.GetTickCount64(), w._t0
-lags, last = [], [w.elapsed]
+def measure_time():
+    say("reloj de Python", time.get_clock_info("monotonic").implementation)
+    w = window("clock", "contando")
+    spin(1)
+    wall, mono, tick, t0 = time.time(), c.steady_now(), k32.GetTickCount64(), w._t0
+    lags, last = [], [w.elapsed]
 
+    def look():
+        if w.elapsed != last[0]:
+            lags.append(c.steady_now() - t0 - w.elapsed)
+            last[0] = w.elapsed
 
-def look():
-    if w.elapsed != last[0]:
-        lags.append(c.steady_now() - t0 - w.elapsed)
-        last[0] = w.elapsed
+    probe = QTimer()
+    probe.timeout.connect(look)
+    probe.start(5)
+    spin(45)
+    say("atraso del número en pantalla (ms, mediana y peor)",
+        f"{sorted(lags)[len(lags) // 2] * 1000:.0f} y {max(lags) * 1000:.0f}")
+    say("segundos salteados en 45 s", max(0, 44 - len(lags)))
+    # Otro proceso congela a este 8 s, como una PC trabada o dormida
+    helper = subprocess.Popen([sys.executable, "-c", (
+        "import ctypes, sys, time\n"
+        "k = ctypes.windll.kernel32; k.OpenProcess.restype = ctypes.c_void_p\n"
+        "h = ctypes.c_void_p(k.OpenProcess(0x1F0FFF, False, int(sys.argv[1])))\n"
+        "time.sleep(1); ctypes.windll.ntdll.NtSuspendProcess(h)\n"
+        "time.sleep(8); ctypes.windll.ntdll.NtResumeProcess(h)\n"), str(os.getpid())])
+    probe.stop()
+    seen, gaps = [time.perf_counter()], []
 
+    def beat():
+        now = time.perf_counter()
+        gaps.append((now - seen[0], c.steady_now() - t0 - w.elapsed))
+        seen[0] = now
 
-probe = QTimer()
-probe.timeout.connect(look)
-probe.start(5)
-spin(90)
-say("atraso del número en pantalla (ms, mediana y peor)",
-    f"{sorted(lags)[len(lags) // 2] * 1000:.0f} y {max(lags) * 1000:.0f}")
-say("segundos salteados en 90 s", 90 - len(lags) if len(lags) < 89 else 0)
-# Otro proceso congela a este 20 s, como una PC trabada o dormida
-helper = subprocess.Popen([sys.executable, "-c", (
-    "import ctypes, sys, time\n"
-    "k = ctypes.windll.kernel32; k.OpenProcess.restype = ctypes.c_void_p\n"
-    "h = ctypes.c_void_p(k.OpenProcess(0x1F0FFF, False, int(sys.argv[1])))\n"
-    "time.sleep(1); ctypes.windll.ntdll.NtSuspendProcess(h)\n"
-    "time.sleep(20); ctypes.windll.ntdll.NtResumeProcess(h)\n"), str(os.getpid())])
-probe.stop()
-seen, gaps = [time.perf_counter()], []
+    probe.timeout.disconnect()
+    probe.timeout.connect(beat)
+    probe.start(10)
+    spin(11)
+    probe.stop()
+    helper.wait()
+    say("congelado (s)", round(max(gaps)[0], 1))
+    say("diferencia tras el congelamiento (s, menos de 1 es exacto)",
+        round(c.steady_now() - t0 - w.elapsed, 2))
+    total = c.steady_now() - mono
+    say("corrimiento contra la hora de Windows (ms)", round((time.time() - wall - total) * 1000, 1))
+    say("corrimiento contra el contador de encendido (ms)",
+        round((k32.GetTickCount64() - tick) - total * 1000, 1))
+    close(w)
 
-
-def beat():
-    now = time.perf_counter()
-    gaps.append((now - seen[0], c.steady_now() - t0 - w.elapsed))
-    seen[0] = now
-
-
-probe.timeout.disconnect()
-probe.timeout.connect(beat)
-probe.start(10)
-spin(25)
-probe.stop()
-helper.wait()
-say("congelado (s)", round(max(gaps)[0], 1))
-say("diferencia tras el congelamiento (s, menos de 1 es exacto)",
-    round(c.steady_now() - t0 - w.elapsed, 2))
-total = c.steady_now() - mono
-say("corrimiento contra la hora de Windows (ms)", round((time.time() - wall - total) * 1000, 1))
-say("corrimiento contra el contador de encendido (ms)",
-    round((k32.GetTickCount64() - tick) - total * 1000, 1))
-close(w)
 
 # ── Muchas horas en minutos ──────────────────────────────────────────────────
 
-HOURS = 10
-for mode, state in (("clock", "contando"), ("compact", "contando"), ("clock", "minimizado")):
+def measure_hours(mode, state):
     clock, real = [0.0], c.steady_now
     c.steady_now = lambda: clock[0]
     w = window(mode, state)
@@ -276,3 +278,14 @@ for mode, state in (("clock", "contando"), ("compact", "contando"), ("clock", "m
     assert w.elapsed == HOURS * 3600
     c.steady_now = real
     close(w)
+
+
+PARTS = {
+    "reloj": lambda: (measure_dialog(), measure_use("clock")),
+    "compacto": lambda: measure_use("compact"),
+    "hora": measure_time,
+    "horas-reloj": lambda: measure_hours("clock", "contando"),
+    "horas-compacto": lambda: measure_hours("compact", "contando"),
+    "horas-minimizado": lambda: measure_hours("clock", "minimizado"),
+}
+PARTS[sys.argv[2]]()
