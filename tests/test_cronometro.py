@@ -230,7 +230,7 @@ class Ventana(Base):
             w.pin_btn.setChecked(True)
             self.assertAlmostEqual(w.windowOpacity(), 0.40, 1)
             self.advance(w, 61)
-            self.assertAlmostEqual(w.windowOpacity(), 0.92, 1)
+            self.assertAlmostEqual(w.windowOpacity(), c.PIN_OPACITY_OVER, 1)
             w.act_pin.trigger()
             self.assertFalse(w.pinned)
             self.assertAlmostEqual(w.windowOpacity(), 1.0, 1)

@@ -163,7 +163,7 @@ WHITE = (255, 255, 255)
 # Opacidad de la ventana fijada: discreta durante el descanso, bien visible
 # cuando el tiempo ya se pasó (los clics la siguen atravesando igual).
 PIN_OPACITY      = 0.40
-PIN_OPACITY_OVER = 0.92
+PIN_OPACITY_OVER = 0.97
 
 
 # ─────────────────────────────────────────────────────────────────────────────
