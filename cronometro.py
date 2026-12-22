@@ -1008,7 +1008,7 @@ class StopwatchWindow(QWidget):
         (self._stop if self.running else self._start)()
 
     def _start(self):
-        if self._ended:             # el anterior ya terminó: este es uno nuevo
+        if self._is_over():         # el anterior ya terminó: este es uno nuevo
             self._reset()
         self._t0 = steady_now()
         self.running = True

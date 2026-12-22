@@ -185,6 +185,16 @@ class Reconfigurar(Base):
         self.assertTrue(w.pin_btn.isVisible())
         self.assertEqual(w.size().width(), 260)
 
+    def test_achicar_el_tiempo_en_pausa_por_debajo_de_lo_usado(self):
+        w = self.window()
+        w._start()
+        self.advance(w, 600)
+        w._stop()
+        self.during_dialog(w, lambda dlg: (dlg.inp.setText("5"), dlg.keep_btn.click()))
+        self.assertEqual((w.time_lbl.text(), w.running), ("+05:00", False))
+        w._toggle()                         # dice "Empezar otro"
+        self.assertEqual((w.time_lbl.text(), w.running), ("00:00", True))
+
     def test_empezar_arranca_de_cero(self):
         w = self.window()
         w._start()
