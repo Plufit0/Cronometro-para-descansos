@@ -51,7 +51,14 @@ Para usar tu propio logo:
     branding.jpg     -> opacidad default (35%)
 
 La imagen ideal es cuadrada, pero si es rectangular se va a
-forzar a cuadrado. 
+forzar a cuadrado.
+
+OJO CON LAS EXTENSIONES OCULTAS: Windows no muestra el final de los
+nombres (.jpg, .png, .wav). Si ves "branding_60" y le agregas ".jpg",
+puede quedar "branding_60.jpg.png", que no entra. Para verlas: en la
+carpeta, menu "Ver" -> "Mostrar" -> "Extensiones de nombre de archivo".
+Vale tambien para las canciones del paso 4.
+
 
 --- PASO 4 (opcional): Cambiar las canciones ----------------
 
@@ -79,7 +86,10 @@ La primera vez tarda mas (1 a 3 minutos) porque descarga las
 herramientas necesarias (~150 MB). Las proximas veces tarda
 unos 30 segundos.
 
-Cuando termina dice "Listo!". Apreta cualquier tecla y la
+Cuando termina dice "Listo!" y te muestra que logo y que canciones
+quedaron adentro. Si falta algo o un archivo tiene mal el nombre,
+sale un renglon que empieza con "AVISO". Corregilo y volve a hacer
+doble click en "build.bat". Apreta cualquier tecla y la
 ventana se cierra.
 
 
@@ -95,6 +105,11 @@ Copialo a donde quieras (escritorio, pendrive, otra PC).
 Ya tiene todo adentro (logo + canciones). No necesita Python
 ni nada mas para funcionar.
 
+Si lo repartis: el programa es libre (licencia MIT), pero adentro
+lleva Qt (PySide6), que tiene su propia licencia, la LGPL v3
+(https://www.gnu.org/licenses/lgpl-3.0.html). Avisa que lo usa y
+pasa el enlace a la pagina de este proyecto.
+
 
 ============================================================
  PROBLEMAS COMUNES
@@ -107,6 +122,15 @@ ni nada mas para funcionar.
 * "No se encontro Python 3.10 o superior" al correr build.bat:
   No instalaste Python o no tildaste "Add Python to PATH" en
   el paso 1. Reinstala Python tildando esa opcion.
+
+* "ERROR: pip's dependency resolver..." y nombra a pyside6:
+  Pasa si ya habias armado una version antes. No afecta en nada:
+  si al final dice "Listo!", tu .exe esta bien.
+
+* Fijaste el cronometro y no encontras como soltarlo:
+  Click derecho en su icono, junto a la hora de Windows, y
+  "Desfijar ventana". Si no ves el icono, toca antes la flechita ^
+  que esta ahi al lado.
 
 * La ventana negra se cierra sola sin mostrar nada:
   Abrila desde el explorador de Windows (doble click), no
