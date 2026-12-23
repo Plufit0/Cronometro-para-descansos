@@ -24,8 +24,11 @@ pause
 exit /b 1
 
 :python_ok
+REM PySide6-Addons trae todo lo que usa el programa. "PySide6" a secas suma un
+REM navegador entero (130 MB mas de descarga) que aca no hace falta.
 echo [1/2] Instalando dependencias (PySide6 + PyInstaller)...
-%PY% -m pip install --quiet --upgrade pyinstaller PySide6
+echo       Si aparece un aviso de versiones que nombra a pyside6, no pasa nada.
+%PY% -m pip install --quiet --upgrade pyinstaller PySide6-Addons
 if errorlevel 1 (
     echo.
     echo ERROR: no se pudieron instalar las dependencias.
@@ -34,7 +37,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM Que va adentro del .exe (canciones, logo, icono) esta en Cronometro.spec
+REM Que va adentro del .exe: Cronometro.spec, y el logo y las canciones, incluidos.py
 echo [2/2] Compilando el ejecutable...
 %PY% -m PyInstaller --noconfirm Cronometro.spec
 if errorlevel 1 (
@@ -49,9 +52,7 @@ echo.
 echo ============================================================
 echo  Listo! El ejecutable esta en: dist\Cronometro.exe
 echo.
-echo  El .exe ya tiene embebido todo:
-echo   - Las dos canciones (Cancion_1.wav, Cancion_2.wav)
-echo   - La imagen de marca (branding_NN.jpg o .png de esta carpeta)
+%PY% incluidos.py
 echo.
 echo  Para cambiar logo o sonidos: reemplazalos aca y volve a compilar.
 echo ============================================================
