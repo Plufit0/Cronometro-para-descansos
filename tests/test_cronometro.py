@@ -312,6 +312,19 @@ class Reconfigurar(Base):
         self.advance(w, 5)
         self.assertEqual(len(self.clips), 1)                # no vuelve a avisar
 
+    def test_los_textos_entran(self):
+        for minutes, state in ((30, {}), (240, {"in_progress": True}),
+                               (240, {"in_progress": True, "running": False}),
+                               (5, {"in_progress": True, "used": lambda: 239 * 60}),
+                               (30, {"in_progress": True, "over": True})):
+            dlg = c.SetupDialog(minutes, **state)
+            dlg.show()
+            self.addCleanup(dlg.hide)
+            for w, margin in ((dlg.restart_btn, 12), (dlg.keep_btn, 12), (dlg.err, 0)):
+                if w is not None:
+                    need = w.fontMetrics().horizontalAdvance(w.text()) + margin
+                    self.assertLessEqual(need, w.width(), w.text())
+
     def test_sin_descanso_en_curso_hay_un_solo_boton(self):
         w = self.window()
         self.during_dialog(w, lambda dlg: (self.assertIsNone(dlg.keep_btn), dlg.reject()))
@@ -640,8 +653,8 @@ class Armado(unittest.TestCase):
     def test_todo_en_orden(self):
         names, text = self.report(**self.SONGS, **{"branding_60.png": b"x",
                                                    "branding_00.jpg": b"x"})
-        self.assertEqual(names, ["Cancion_1.wav", "Cancion_2.wav",
-                                 "branding_00.jpg", "branding_60.png"])
+        self.assertEqual(names, ["branding_00.jpg", "branding_60.png",
+                                 "Cancion_1.wav", "Cancion_2.wav"])
         self.assertIn("branding_60.png", text)
         self.assertIn("60%", text)
         self.assertNotIn("AVISO", text)

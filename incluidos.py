@@ -13,7 +13,8 @@ SONGS = ("Cancion_1.wav", "Cancion_2.wav")
 
 
 def _files(folder: Path) -> list:
-    return sorted(f for f in folder.iterdir() if f.is_file())
+    return sorted((f for f in folder.iterdir() if f.is_file()),
+                  key=lambda f: f.name.lower())      # mismo orden en todo sistema
 
 
 def included(folder: Path) -> list:
