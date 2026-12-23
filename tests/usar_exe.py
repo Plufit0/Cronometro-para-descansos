@@ -120,11 +120,11 @@ clock = wait_for("arranca otra vez", lambda: windows(CLOCK))[0]
 time.sleep(1)
 click(clock, 130, 160, right=True)
 shot("5_menu")
-key(DOWN, DOWN, DOWN, DOWN, ENTER)                  # Reconfigurar tiempo
+key(DOWN, DOWN, DOWN, ENTER)    # Reconfigurar tiempo ("Volver a cero" se saltea: corre)
 wait_for("abre reconfigurar", lambda: windows(DIALOG), 10)
 time.sleep(0.5)
 shot("6_reconfigurar")
-key(TAB, RIGHT, ENTER)                              # Compacto, Empezar de cero
+key(TAB, RIGHT, ENTER)                              # Compacto, Aplicar sin cortar
 wait_for("se cierra el diálogo", lambda: not windows(DIALOG), 10)
 time.sleep(1.5)
 shot("7_compacto")

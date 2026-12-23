@@ -1,13 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Receta de PyInstaller. La usa build.bat; no hace falta tocarla para cambiar el
-# logo o los sonidos: junta sola las canciones y los branding*.jpg|png que haya.
+# logo o los sonidos: junta sola las canciones y los branding*.jpg|png que haya
+# (la lista sale de incluidos.py).
 import re
+import sys
 from pathlib import Path
 
-EMBED = re.compile(
-    r'^(branding(_\d{1,3})?\.(jpg|jpeg|png)|Cancion_[12]\.wav)$', re.IGNORECASE)
-datas = [(str(f), '.') for f in sorted(Path(SPECPATH).iterdir())
-         if f.is_file() and EMBED.match(f.name)]
+sys.path.insert(0, SPECPATH)
+from incluidos import included
+datas = [(str(f), '.') for f in included(Path(SPECPATH))]
 
 
 a = Analysis(

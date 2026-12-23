@@ -54,6 +54,13 @@ if hasattr(c, "apply_dark_theme"):
     dlg.show()
     grab(dlg, "dialogo_en_curso")
     dlg.hide()
+if hasattr(c.SetupDialog, "MAIN_CSS"):      # las versiones anteriores no lo tienen
+    for name, minutes, over in (("dialogo_no_alcanza", 5, False), ("dialogo_pasado", 30, True)):
+        dlg = c.SetupDialog(minutes, in_progress=True, over=over, used=lambda: 31 * 60)
+        dlg.move(100, 100)
+        dlg.show()
+        grab(dlg, name)
+        dlg.hide()
 
 for mode in ("clock", "compact"):
     win = c.StopwatchWindow(30, True, mode)

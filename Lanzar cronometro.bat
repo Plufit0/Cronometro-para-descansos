@@ -3,7 +3,7 @@ cd /d "%~dp0"
 python -c "import PySide6" >nul 2>&1
 if errorlevel 1 (
     echo Preparando el cronometro por unica vez, puede tardar unos minutos...
-    python -m pip install --quiet PySide6
+    python -m pip install --quiet PySide6-Addons
 )
 if errorlevel 1 (
     echo.
