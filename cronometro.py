@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Cronómetro de descanso — Always On Top
-Requiere: pip install PySide6
+Requiere: pip install PySide6-Addons
 """
 import getpass
 import hashlib
@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon, QMenu, QCheckBox, QRadioButton, QButtonGroup,
     QSizePolicy, QToolTip,
 )
-from PySide6.QtCore import Qt, QTimer, QEvent, QByteArray, QUrl, QRect, QRectF
+from PySide6.QtCore import Qt, QTimer, QEvent, QByteArray, QUrl, QPoint, QRect, QRectF
 from PySide6.QtGui import (
     QFont, QFontMetrics, QIcon, QPixmap, QPainter, QColor, QPainterPath, QBrush, QPen,
     QPalette, QGuiApplication,
@@ -63,12 +63,19 @@ CONFIG_PATH = Path.home() / ".cronometro_descanso.json"
 MIN_MINUTES, MAX_MINUTES = 1, 240
 
 
-def load_config() -> dict:
+def load_config(strict: bool = False) -> dict:
     """Lee la configuración guardada. Cualquier valor roto o de otro tipo vuelve
-    a su default, así un archivo dañado nunca impide abrir la app."""
+    a su default, así un archivo dañado nunca impide abrir la app. Con `strict`,
+    si el archivo está pero no se pudo leer (OSError), avisa en vez de callarse."""
     cfg = {"max_minutes": 30, "mute": False, "mode": "clock", "pos": None}
     try:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return cfg
+    except OSError:
+        if strict:
+            raise
+        return cfg
     except Exception:
         return cfg
     if not isinstance(data, dict):
@@ -87,11 +94,12 @@ def load_config() -> dict:
 
 
 def save_config(**changes):
-    """Guarda solo lo que cambió, sin pisar el resto."""
+    """Guarda solo lo que cambió, sin pisar el resto. Si ahora no se puede leer lo
+    que había, no guarda nada: escribir encima lo borraría."""
     try:
+        cfg = {**load_config(strict=True), **changes}
         tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
-        tmp.write_text(json.dumps({**load_config(), **changes}, indent=2),
-                       encoding="utf-8")
+        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         os.replace(tmp, CONFIG_PATH)
     except Exception:
         pass
@@ -164,6 +172,9 @@ WHITE = (255, 255, 255)
 # cuando el tiempo ya se pasó (los clics la siguen atravesando igual).
 PIN_OPACITY      = 0.40
 PIN_OPACITY_OVER = 0.97
+
+UNPIN_TIP = ("Para desfijar: click derecho en el ícono junto a la hora de Windows.\n"
+             "Si no lo ves, tocá antes la flechita ^ que está ahí al lado.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -242,9 +253,9 @@ BRANDING_DEFAULT_OPACITY = 0.35
 BRANDING_RE = re.compile(r"^branding(?:_(\d{1,3}))?\.(?:jpg|jpeg|png)$", re.IGNORECASE)
 
 
-def find_branding() -> "tuple[Path | None, float]":
+def find_branding(usable=lambda path: True) -> "tuple[Path | None, float]":
     """Busca branding*.jpg|png embebido en el .exe (o en la carpeta del script
-    en desarrollo). Devuelve (path, opacidad 0-1)."""
+    en desarrollo). Devuelve (path, opacidad 0-1) del primero que sea `usable`."""
     folder = bundled_path("")
     if not folder.exists():
         return None, BRANDING_DEFAULT_OPACITY
@@ -254,12 +265,12 @@ def find_branding() -> "tuple[Path | None, float]":
         m = BRANDING_RE.match(entry.name)
         if not m:
             continue
-        if m.group(1) is None:
-            return entry, BRANDING_DEFAULT_OPACITY
-        n = max(0, min(100, int(m.group(1))))
-        if n == 0:
-            continue    # branding_00 es el archivo de ejemplo: no tapa al real
-        return entry, n / 100.0
+        opacity = BRANDING_DEFAULT_OPACITY
+        if m.group(1) is not None:
+            opacity = min(100, int(m.group(1))) / 100.0
+        # branding_00 es el archivo de ejemplo: no tapa al real
+        if opacity > 0 and usable(entry):
+            return entry, opacity
     return None, BRANDING_DEFAULT_OPACITY
 
 # Sonidos: WAVs en la misma carpeta del script (random al finalizar el descanso)
@@ -410,14 +421,83 @@ def win_click_through(winid, enable: bool) -> bool:
         return False
 
 
+def win_silent_message(title: str, text: str, warning: bool) -> bool:
+    """Cartel de la bandeja sin el sonido de Windows. Qt no sabe pedirlo, así que
+    se le pide a Windows sobre el mismo ícono que ya puso Qt."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class NotifyIconData(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND),
+                ("uID", wintypes.UINT), ("uFlags", wintypes.UINT),
+                ("uCallbackMessage", wintypes.UINT), ("hIcon", wintypes.HICON),
+                ("szTip", wintypes.WCHAR * 128), ("dwState", wintypes.DWORD),
+                ("dwStateMask", wintypes.DWORD), ("szInfo", wintypes.WCHAR * 256),
+                ("uVersion", wintypes.UINT), ("szInfoTitle", wintypes.WCHAR * 64),
+                ("dwInfoFlags", wintypes.DWORD), ("guidItem", ctypes.c_uint32 * 4),
+                ("hBalloonIcon", wintypes.HICON),
+            ]
+        NIM_MODIFY, NIF_INFO, NIF_SHOWTIP = 0x1, 0x10, 0x80
+        NIIF_INFO, NIIF_WARNING, NIIF_NOSOUND = 0x1, 0x2, 0x10
+        user32, shell32 = ctypes.windll.user32, ctypes.windll.shell32
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(hwnd, _):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+            name = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(wintypes.HWND(hwnd), name, 256)
+            if pid.value == os.getpid() and "TrayIconMessageWindow" in name.value:
+                found.append(hwnd)
+            return True
+        user32.EnumWindows(each, 0)
+
+        for hwnd in found:
+            data = NotifyIconData(
+                hWnd=hwnd, uID=0, uFlags=NIF_INFO | NIF_SHOWTIP,
+                szInfo=text[:255], szInfoTitle=title[:63],
+                dwInfoFlags=(NIIF_WARNING if warning else NIIF_INFO) | NIIF_NOSOUND)
+            data.cbSize = ctypes.sizeof(data)
+            if shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(data)):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Diálogo inicial
 # ─────────────────────────────────────────────────────────────────────────────
 
 class SetupDialog(QDialog):
+    MAIN_CSS = (
+        "QPushButton { background: rgb(70,165,120); color: rgb(16,20,27);"
+        " border: none; border-radius: 8px; }"
+        "QPushButton:hover { background: rgb(84,182,135); }"
+        "QPushButton:pressed { background: rgb(58,142,102); }"
+    )
+    SECOND_CSS = (
+        "QPushButton { background: transparent; border: 1px solid rgb(86,96,114);"
+        " border-radius: 8px; }"
+        "QPushButton:hover { background: rgb(45,52,67); }"
+        "QPushButton:focus { border-color: rgb(70,165,120); }"
+        "QPushButton:pressed { background: rgb(20,24,32); }"
+    )
+
     def __init__(self, last_val: int = 30, mute: bool = False, mode: str = "clock",
-                 in_progress: bool = False):
+                 in_progress: bool = False, over: bool = False, used=lambda: 0.0,
+                 running: bool = True):
+        """`in_progress`: hay un descanso empezado, del que ya se usaron `used()`
+        segundos; `over`: ya se pasó del tiempo; `running`: no está en pausa."""
         super().__init__()
+        self._shown = {"max_minutes": last_val, "mute": mute, "mode": mode}
+        # Lo que cuenta la pista: seguir con el que está en curso, o uno nuevo
+        self._keeps = in_progress and not over
+        self._used = used
+        self._running = running
         self.max_minutes = last_val
         self.mute = mute
         self.mode = mode
@@ -427,9 +507,9 @@ class SetupDialog(QDialog):
             Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setFixedWidth(300)
-        self._build(last_val, in_progress)
+        self._build(last_val, in_progress, over)
 
-    def _build(self, val: int, in_progress: bool):
+    def _build(self, val: int, in_progress: bool, over: bool):
         lay = QVBoxLayout(self)
         lay.setSpacing(12)
         lay.setContentsMargins(24, 22, 24, 22)
@@ -453,7 +533,6 @@ class SetupDialog(QDialog):
             "QLineEdit { border: 1px solid rgb(70,78,92); border-radius: 8px; padding: 4px; }"
             "QLineEdit:focus { border-color: rgb(70,165,120); }"
         )
-        self.inp.returnPressed.connect(self._ok)
         self.inp.textChanged.connect(self._update_hint)
         self.inp.selectAll()    # se escribe el número nuevo directo, sin borrar
         lay.addWidget(self.inp)
@@ -463,7 +542,7 @@ class SetupDialog(QDialog):
         self.err.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.err)
         self._hint_timer = QTimer(self)
-        self._hint_timer.timeout.connect(self._update_hint)
+        self._hint_timer.timeout.connect(self._refresh_hint)
         self._hint_timer.start(5000)
         self._update_hint()
 
@@ -482,33 +561,26 @@ class SetupDialog(QDialog):
         mode_box.addStretch()
         lay.addLayout(mode_box)
 
-        btn = QPushButton("Empezar de cero" if in_progress else "Empezar")
-        btn.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        btn.setFixedHeight(40)
-        btn.setDefault(True)
-        btn.setStyleSheet(
-            "QPushButton { background: rgb(70,165,120); color: rgb(16,20,27);"
-            " border: none; border-radius: 8px; }"
-            "QPushButton:hover { background: rgb(84,182,135); }"
-            "QPushButton:pressed { background: rgb(58,142,102); }"
-        )
-        btn.clicked.connect(self._ok)
-        lay.addWidget(btn)
-
-        # Con un descanso en curso se puede cambiar algo sin perder la cuenta
+        # El verde es el de Enter. Con un descanso en curso, es el que no lo corta;
+        # si ya te pasaste, el que empieza otro.
+        self.restart_btn = QPushButton(
+            "Empezar otro" if over else "Empezar de cero" if in_progress else "Empezar")
+        self.restart_btn.clicked.connect(lambda: self._ok())
         self.keep_btn = None
+        buttons = [self.restart_btn]
         if in_progress:
-            self.keep_btn = QPushButton("Aplicar sin cortar el descanso")
-            self.keep_btn.setFixedHeight(32)
-            self.keep_btn.setAutoDefault(False)
-            self.keep_btn.setStyleSheet(
-                "QPushButton { background: transparent; border: 1px solid rgb(86,96,114);"
-                " border-radius: 8px; }"
-                "QPushButton:hover { background: rgb(45,52,67); }"
-                "QPushButton:pressed { background: rgb(20,24,32); }"
-            )
+            self.keep_btn = QPushButton("Aplicar sin perder la cuenta" if over
+                                        else "Aplicar sin cortar el descanso")
             self.keep_btn.clicked.connect(lambda: self._ok(restart=False))
-            lay.addWidget(self.keep_btn)
+            buttons.insert(1 if over else 0, self.keep_btn)
+        for btn in buttons:
+            main = btn is buttons[0]
+            btn.setFixedHeight(40 if main else 32)
+            btn.setStyleSheet(self.MAIN_CSS if main else self.SECOND_CSS)
+            if main:
+                btn.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+                btn.setDefault(True)
+            lay.addWidget(btn)
 
         self.mute_chk = QCheckBox("Silenciar todos los sonidos")
         self.mute_chk.setChecked(self.mute)
@@ -531,8 +603,24 @@ class SetupDialog(QDialog):
     def _update_hint(self, *_):
         val = self._value()
         self.err.setStyleSheet("color: rgb(150,165,188);")
-        self.err.setText(f"Si arrancás ahora, volvés a las {return_time(val * 60)}"
-                         if val else "")
+        if not val:
+            self.err.setText("")
+        elif not self._keeps:
+            self.err.setText(f"Si arrancás ahora, volvés a las {return_time(val * 60)}")
+        else:
+            used = int(self._used())
+            left = val * 60 - used
+            if left <= 0:
+                self.err.setText(f"Ya usaste {fmt(used)}: es más que eso")
+            elif self._running:
+                self.err.setText(f"Volvés a las {return_time(left)}")
+            else:
+                self.err.setText(f"Si seguís ahora, volvés a las {return_time(left)}")
+
+    def _refresh_hint(self):
+        """La hora avanza sola; un error queda a la vista hasta que lo corrijan."""
+        if self._value() is not None:
+            self._update_hint()
 
     def _ok(self, *_, restart: bool = True):
         val = self._value()
@@ -546,7 +634,12 @@ class SetupDialog(QDialog):
         self.mute = self.mute_chk.isChecked()
         self.mode = "compact" if self.mode_compact.isChecked() else "clock"
         self.restart = restart
-        save_config(max_minutes=val, mute=self.mute, mode=self.mode)
+        # Solo lo que cambió: si al abrir no se pudo leer lo guardado, lo que se
+        # muestra son los valores de fábrica y no hay que escribirlos encima
+        chosen = {"max_minutes": val, "mute": self.mute, "mode": self.mode}
+        changed = {k: v for k, v in chosen.items() if v != self._shown[k]}
+        if changed:
+            save_config(**changed)
         self.accept()
 
 
@@ -610,6 +703,14 @@ class BrandingCard(QWidget):
         p.end()
 
 
+class PlayButton(QPushButton):
+    """El botón del compacto. Un doble click cuenta como uno solo: si no, al volver
+    el segundo empezaría otro descanso y borraría cuánto te pasaste."""
+
+    def mouseDoubleClickEvent(self, e):
+        e.accept()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Ventana principal del cronómetro
 # ─────────────────────────────────────────────────────────────────────────────
@@ -646,16 +747,15 @@ class StopwatchWindow(QWidget):
         if pos:
             self.move(*pos)
             self._ensure_on_screen()
+            if not self._digits_on_screen():    # la guardó el compacto, más bajo
+                self._fit_on_screen(self.geometry().center())
 
     def _load_branding(self) -> "QPixmap | None":
         """Carga la imagen de branding si existe. Setea self._branding_opacity.
         El pixmap se devuelve tal cual (se estira a cuadrado al pintarse)."""
-        path, opacity = find_branding()
-        self._branding_opacity = opacity
-        if path is None:
-            return None
-        pix = QPixmap(str(path))
-        return pix if not pix.isNull() else None
+        pix = QPixmap()         # una imagen dañada no carga: se prueba la siguiente
+        path, self._branding_opacity = find_branding(lambda p: pix.load(str(p)))
+        return pix if path else None
 
     # ── Sonidos ──────────────────────────────────────────────────────────────
 
@@ -680,7 +780,10 @@ class StopwatchWindow(QWidget):
         if self.mute or not self.sounds:
             return
         self._stop_all_sounds()
-        eff = random.choice(self.sounds)
+        # Solo entre las que cargaron: una dañada dejaría el final sin música. Sin
+        # parlantes al abrir ninguna figura cargada, y ahí se prueba con cualquiera.
+        ready = [e for e in self.sounds if e.status() == QSoundEffect.Status.Ready]
+        eff = random.choice(ready or self.sounds)
         # Si enchufaron o cambiaron los auriculares, que suene donde corresponde
         eff.setAudioDevice(QMediaDevices.defaultAudioOutput())
         eff.play()
@@ -701,6 +804,8 @@ class StopwatchWindow(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle("Cronómetro")
+        # Que los carteles de ayuda salgan aunque estés trabajando en otra ventana
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
         self.setMouseTracking(True)            # cursor de mano sobre el botón
         self._apply_mode_size()
 
@@ -718,10 +823,28 @@ class StopwatchWindow(QWidget):
         rect = QRect(self.pos(), self.size())
         if QGuiApplication.screenAt(rect.center()):
             return
-        area = min((s.availableGeometry() for s in QGuiApplication.screens()),
-                   key=lambda a: (a.center() - rect.center()).manhattanLength())
-        self.move(max(area.left(), min(rect.x(), area.right() - rect.width())),
-                  max(area.top(), min(rect.y(), area.bottom() - rect.height())))
+        self._fit_on_screen(rect.center())
+
+    def _fit_on_screen(self, near: QPoint):
+        """Mete la ventana entera en la pantalla que está en `near` (o la más
+        cercana), moviéndola lo menos posible."""
+        screen = QGuiApplication.screenAt(near)
+        area = screen.availableGeometry() if screen else min(
+            (s.availableGeometry() for s in QGuiApplication.screens()),
+            key=lambda a: (a.center() - near).manhattanLength())
+        self.move(max(area.left(), min(self.x(), area.right() + 1 - self.width())),
+                  max(area.top(), min(self.y(), area.bottom() + 1 - self.height())))
+
+    def _digits_on_screen(self) -> bool:
+        """True si los números se ven enteros. En compacto están en el centro, que
+        ya lo cuida _ensure_on_screen."""
+        if self.mode != "clock":
+            return True
+        scale, off_x, off_y = self._geometry()
+        x, y, w, h = (v * scale for v in PLATE)
+        plate = QRectF(off_x + x, off_y + y, w, h).toRect().translated(self.pos())
+        return all(QGuiApplication.screenAt(corner)
+                   for corner in (plate.topLeft(), plate.bottomRight()))
 
     # ── Construcción de UI ───────────────────────────────────────────────────
 
@@ -742,6 +865,7 @@ class StopwatchWindow(QWidget):
             w.hide()
             w.setParent(None)
             w.deleteLater()
+        near = self.geometry().center()     # la pantalla donde está ahora
         self.mode = mode
         self.unsetCursor()
         self._build_ui()
@@ -754,7 +878,8 @@ class StopwatchWindow(QWidget):
             self.pin_btn.setChecked(True)
             self.pin_btn.blockSignals(False)
         self._layout_overlays()
-        self._ensure_on_screen()
+        # El reloj es más alto que el compacto: contra un borde quedaría cortado
+        self._fit_on_screen(near)
         self._refresh()
 
     def _icon_button(self, icon: str, tip: str, size: int, parent) -> QPushButton:
@@ -786,7 +911,7 @@ class StopwatchWindow(QWidget):
         self.pin_btn = self._icon_button(
             "pin",
             "Fijar el reloj (los clics lo atraviesan)\n"
-            "Para desfijar: click derecho en el ícono junto a la hora de Windows",
+            + UNPIN_TIP,
             26, self)
         self.pin_btn.setCheckable(True)
         # El pin no cambia de color al estar activo: solo el comportamiento
@@ -826,7 +951,7 @@ class StopwatchWindow(QWidget):
         self.pin_btn = self._icon_button(
             "pin",
             "Fijar la ventana (los clics la atraviesan)\n"
-            "Para desfijar: click derecho en el ícono junto a la hora de Windows",
+            + UNPIN_TIP,
             24, self.card)
         self.pin_btn.setCheckable(True)
         self.pin_btn.toggled.connect(self._apply_pin)
@@ -862,7 +987,7 @@ class StopwatchWindow(QWidget):
         ctrl = QHBoxLayout()
         ctrl.setSpacing(6)
 
-        self.play_btn = QPushButton(self.card)
+        self.play_btn = PlayButton(self.card)
         self._play_icon = None
         self.play_btn.setFixedHeight(28)
         self.play_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1060,7 +1185,9 @@ class StopwatchWindow(QWidget):
             self._dlg.activateWindow()
             return
         self._dlg = SetupDialog(self.max_sec // 60, self.mute, self.mode,
-                                in_progress=self.elapsed > 0 and not self._ended)
+                                in_progress=self.running or self.elapsed > 0,
+                                over=self._is_over(), used=self._current,
+                                running=self.running)
         accepted = self._dlg.exec() == QDialog.DialogCode.Accepted
         dlg, self._dlg = self._dlg, None
         dlg.deleteLater()
@@ -1076,7 +1203,8 @@ class StopwatchWindow(QWidget):
                 self._start()
             self._sync_beep()
             self._refresh()
-        self._restore()
+        if accepted or self.isVisible():    # cancelar no la saca de la bandeja
+            self._restore()
 
     def _tick(self):
         now = int(self._current())
@@ -1096,16 +1224,21 @@ class StopwatchWindow(QWidget):
         if not self.isVisible():    # minimizada: vuelve sola, sin robar el foco
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
             self.showNormal()
+            self._ensure_on_screen()    # puede que su monitor ya no esté
             self.raise_()
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
-            self.blink_timer.stop()
-        if self.tray:
-            self.tray.showMessage(
-                "¡Tiempo agotado!",
-                "Tu descanso llegó al límite.",
-                QSystemTrayIcon.MessageIcon.Warning,
-                6000,
-            )
+        self._notify("¡Tiempo agotado!", "Tu descanso llegó al límite.", 6000,
+                     warning=True)
+
+    def _notify(self, title: str, text: str, ms: int, warning: bool = False):
+        """Cartel junto a la hora. Con todo silenciado sale sin el sonido de Windows."""
+        if not self.tray:
+            return
+        if self.mute and platform.system() == "Windows":
+            win_silent_message(title, text, warning)
+            return
+        icon = QSystemTrayIcon.MessageIcon
+        self.tray.showMessage(title, text, icon.Warning if warning else icon.Information, ms)
 
     def _sync_beep(self):
         """Activa/desactiva el timer de beep según la zona actual."""
@@ -1179,7 +1312,7 @@ class StopwatchWindow(QWidget):
 
         can_reset = not self.running and self.elapsed > 0
         self.reset_btn.setVisible(can_reset)
-        self.act_reset.setEnabled(self.elapsed > 0)
+        self.act_reset.setEnabled(can_reset)
         self.act_toggle.setText(action)
         icon = "pause" if self.running else "play"
         if icon != self._act_icon:
@@ -1207,13 +1340,18 @@ class StopwatchWindow(QWidget):
 
         running_ok = self.running and not self._is_over()
         back = f"Volvés a las {return_time(self.max_sec - self.elapsed)}" if running_ok else ""
-        self.setToolTip(back)
+        self.setToolTip("\n".join(filter(None, (
+            back, "Click derecho: más opciones" if self.mode == "clock" else ""))))
         self._sync_opacity()
 
         if self.tray:
             self.tray.setToolTip(f"Cronómetro — {digits}, {sub}" + (f"\n{back}" if back else ""))
-            # Si está titilando, del ícono se encarga _blink_tray
-            if not self.blink_timer.isActive():
+            # Titila solo mientras corre escondida; de eso se encarga _blink_tray
+            if self.running and not self.isVisible():
+                if not self.blink_timer.isActive():
+                    self.blink_timer.start()
+            else:
+                self.blink_timer.stop()
                 self._paint_tray(tx)
 
     def _paint_tray(self, color: tuple):
@@ -1340,13 +1478,11 @@ class StopwatchWindow(QWidget):
                 self.show()
 
             # Notificar cómo desfijar
-            self.tray.showMessage(
+            self._notify(
                 "Ventana fijada",
                 "Los clics la atraviesan. Para desfijarla: click derecho en el "
-                "ícono junto a la hora → Desfijar ventana.",
-                QSystemTrayIcon.MessageIcon.Information,
-                5000,
-            )
+                "ícono junto a la hora → Desfijar ventana. Si no ves el ícono, "
+                "tocá antes la flechita ^.", 5000)
         else:
             if platform.system() == "Windows":
                 win_click_through(self.winId(), False)
@@ -1371,21 +1507,16 @@ class StopwatchWindow(QWidget):
             self.showMinimized()
             return
         self.hide()
+        self._refresh()             # el ícono empieza a titilar si está corriendo
         if self.running:
-            self.blink_timer.start()
-            self.tray.showMessage(
-                "Cronómetro activo",
-                "El tiempo sigue corriendo. Click acá para volver.",
-                QSystemTrayIcon.MessageIcon.Information,
-                4000,
-            )
+            self._notify("Cronómetro activo",
+                         "El tiempo sigue corriendo. Click acá para volver.", 4000)
 
     def _restore(self):
         self.showNormal()
         self._ensure_on_screen()
         self.raise_()
         self.activateWindow()
-        self.blink_timer.stop()
         self._refresh()
 
     def changeEvent(self, e: QEvent):
@@ -1407,6 +1538,12 @@ class StopwatchWindow(QWidget):
             self._toggle()
         else:
             self._dp = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseDoubleClickEvent(self, e):
+        """El segundo click de un doble click no vale en el botón del reloj: al
+        volver, empezaría otro descanso y borraría cuánto te pasaste."""
+        if not self._hit_button(e.position().toPoint()):
+            super().mouseDoubleClickEvent(e)
 
     def mouseMoveEvent(self, e):
         if (self._dp is not None and not self.pinned

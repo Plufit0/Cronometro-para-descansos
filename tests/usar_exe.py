@@ -116,15 +116,16 @@ app = launch()                                      # abre bien tras un cierre f
 wait_for("vuelve a abrir", lambda: windows(DIALOG), 90)
 time.sleep(1)
 key(ENTER)
+start = time.time()
 clock = wait_for("arranca otra vez", lambda: windows(CLOCK))[0]
 time.sleep(1)
 click(clock, 130, 160, right=True)
 shot("5_menu")
-key(DOWN, DOWN, DOWN, DOWN, ENTER)                  # Reconfigurar tiempo
+key(DOWN, DOWN, DOWN, ENTER)    # Reconfigurar tiempo ("Volver a cero" se saltea: corre)
 wait_for("abre reconfigurar", lambda: windows(DIALOG), 10)
 time.sleep(0.5)
 shot("6_reconfigurar")
-key(TAB, RIGHT, ENTER)                              # Compacto, Empezar de cero
+key(TAB, RIGHT, ENTER)                              # Compacto, Aplicar sin cortar
 wait_for("se cierra el diálogo", lambda: not windows(DIALOG), 10)
 time.sleep(1.5)
 shot("7_compacto")
@@ -134,6 +135,8 @@ compact = wait_for("cambió de vista en el momento", lambda: windows(CLOCK), 10)
 r = wintypes.RECT()
 u32.GetWindowRect(compact, ctypes.byref(r))
 assert r.right - r.left < 260, "la ventana no se achicó"
+time.sleep(max(0, start + 64 - time.time()))
+shot("8_pasado_sin_cortar")     # la cuenta siguió: a los 64 s ya se pasó (+00:0N)
 
 u32.PostMessageW(compact, 0x10, 0, 0)               # WM_CLOSE, lo mismo que Alt+F4
 wait_for("al cerrar termina el proceso", lambda: app.poll() is not None, 20)

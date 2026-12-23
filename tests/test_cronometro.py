@@ -68,6 +68,33 @@ class Base(unittest.TestCase):
         self.now += seconds
         w._tick()
 
+    def during_dialog(self, w, action):
+        """Abre Reconfigurar y hace `action` con el diálogo a la vista."""
+        failed = []
+
+        def run():
+            try:
+                action(w._dlg)
+            except Exception as error:      # si no, el diálogo quedaría abierto
+                failed.append(error)
+                w._dlg.reject()
+        QTimer.singleShot(0, run)
+        w._reconfigure()
+        if failed:
+            raise failed[0]
+
+    def double_click(self, widget, pos):
+        """Los cuatro avisos que manda Windows en un doble click."""
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        pos = QPointF(pos)
+        for kind, buttons in ((QEvent.Type.MouseButtonPress, left),
+                              (QEvent.Type.MouseButtonRelease, none),
+                              (QEvent.Type.MouseButtonDblClick, left),
+                              (QEvent.Type.MouseButtonRelease, none)):
+            app.sendEvent(widget, QMouseEvent(
+                kind, pos, QPointF(widget.mapToGlobal(pos.toPoint())), left, buttons,
+                Qt.KeyboardModifier.NoModifier))
+
 
 class Tiempo(Base):
     def test_un_salto_de_la_pc_no_atrasa_la_cuenta(self):
@@ -150,10 +177,6 @@ class Tiempo(Base):
 
 
 class Reconfigurar(Base):
-    def during_dialog(self, w, action):
-        QTimer.singleShot(0, lambda: action(w._dlg))
-        w._reconfigure()
-
     def test_cancelar_no_frena_el_descanso(self):
         w = self.window()
         w._start()
@@ -211,6 +234,88 @@ class Reconfigurar(Base):
             self.assertEqual(dlg.result(), 0)
         self.assertFalse(self.cfg.exists())
 
+    def test_el_error_no_se_borra_solo(self):
+        dlg = c.SetupDialog(30)
+        dlg.inp.setText("999")
+        dlg._ok()
+        dlg._hint_timer.timeout.emit()      # pasaron 5 segundos
+        self.assertIn("entre 1 y 240", dlg.err.text())
+        dlg.inp.setText("20")               # al corregirlo, sí
+        self.assertIn("volvés a las", dlg.err.text())
+
+    def test_enter_en_curso_no_corta_el_descanso(self):
+        for running in (True, False):
+            with self.subTest(running=running):
+                w = self.window()
+                w._start()
+                self.advance(w, 600)
+                if not running:
+                    w._stop()
+
+                def enter(dlg):
+                    self.assertTrue(dlg.keep_btn.isDefault())
+                    dlg.inp.setText("45")
+                    QTest.keyClick(dlg.inp, Qt.Key.Key_Return)
+                self.during_dialog(w, enter)
+                self.assertEqual((w.elapsed, w.running, w.max_sec), (600, running, 45 * 60))
+
+    def test_enter_recien_arrancado_tampoco_corta(self):
+        w = self.window()
+        w._start()                          # todavía marca 00:00
+        self.during_dialog(w, lambda dlg: (self.assertTrue(dlg.keep_btn.isDefault()),
+                                           dlg.reject()))
+
+    def test_empezar_de_cero_con_el_teclado(self):
+        w = self.window()
+        w._start()
+        self.advance(w, 600)
+
+        def go(dlg):
+            dlg.activateWindow()
+            QTest.qWaitForWindowActive(dlg)
+            dlg.restart_btn.setFocus()
+            QTest.keyClick(dlg.restart_btn, Qt.Key.Key_Return)
+        self.during_dialog(w, go)
+        self.assertEqual((w.elapsed, w.running), (0, True))
+
+    def test_la_pista_descuenta_lo_ya_usado(self):
+        w = self.window()
+        w._start()
+        self.advance(w, 600)
+
+        def look(dlg):
+            with mock.patch.object(c, "return_time", lambda s: f"<{s}>"):
+                dlg.inp.setText("45")
+                self.assertEqual(dlg.err.text(), "Volvés a las <2100>")
+                self.now += 60              # sigue corriendo con el diálogo abierto
+                dlg._hint_timer.timeout.emit()
+                self.assertEqual(dlg.err.text(), "Volvés a las <2040>")
+                dlg.inp.setText("5")
+                self.assertIn("11:00", dlg.err.text())
+                self.assertNotIn("<", dlg.err.text())
+            dlg.reject()
+        self.during_dialog(w, look)
+
+    def test_pasado_el_tiempo_se_cambia_algo_sin_perder_la_cuenta(self):
+        w = self.window(1)
+        w._start()
+        self.advance(w, 90)
+
+        def apply(dlg):
+            self.assertTrue(dlg.restart_btn.isDefault())    # acá Enter empieza otro
+            dlg.mode_compact.setChecked(True)
+            dlg.mute_chk.setChecked(True)
+            dlg.keep_btn.click()
+        self.during_dialog(w, apply)
+        self.assertEqual((w.mode, w.mute, w.time_lbl.text(), w.running),
+                         ("compact", True, "+00:30", True))
+        self.advance(w, 5)
+        self.assertEqual(len(self.clips), 1)                # no vuelve a avisar
+
+    def test_sin_descanso_en_curso_hay_un_solo_boton(self):
+        w = self.window()
+        self.during_dialog(w, lambda dlg: (self.assertIsNone(dlg.keep_btn), dlg.reject()))
+
 
 class Ventana(Base):
     def test_minimizar_esconde_y_al_terminar_vuelve_sola(self):
@@ -222,6 +327,114 @@ class Ventana(Base):
         self.advance(w, 60)
         self.assertTrue(w.isVisible())
         self.assertFalse(w.blink_timer.isActive())
+
+    def test_al_terminar_minimizada_vuelve_a_una_pantalla_que_exista(self):
+        w = self.window(1)
+        w._start()
+        w._minimize()
+        w.move(9000, -4000)                 # estaba en un monitor que se desenchufó
+        self.advance(w, 60)
+        self.assertTrue(app.primaryScreen().availableGeometry().contains(w.geometry()))
+
+    def test_la_bandeja_titila_solo_si_corre_escondida(self):
+        w = self.window()
+        w._start()
+        w._minimize()
+        w._toggle()                         # Pausar, desde el menú de la bandeja
+        self.assertFalse(w.blink_timer.isActive())
+        w._toggle()                         # Seguir
+        self.assertTrue(w.blink_timer.isActive())
+        w._toggle()
+        w._restore()
+        w._minimize()                       # minimizada en pausa
+        self.assertFalse(w.blink_timer.isActive())
+        w._toggle()
+        self.assertTrue(w.blink_timer.isActive())
+        w._restore()
+        self.assertFalse(w.blink_timer.isActive())
+
+    def test_cancelar_reconfigurar_no_saca_de_la_bandeja(self):
+        w = self.window()
+        w._start()
+        w._minimize()
+        self.during_dialog(w, lambda dlg: dlg.reject())
+        self.assertFalse(w.isVisible())
+        self.assertTrue(w.blink_timer.isActive())
+        self.during_dialog(w, lambda dlg: dlg.keep_btn.click())
+        self.assertTrue(w.isVisible())
+        self.assertFalse(w.blink_timer.isActive())
+
+    def test_de_compacto_a_reloj_entra_entero(self):
+        area = app.primaryScreen().availableGeometry()
+        w = self.window(mode="compact")
+        w.move(area.right() - 239, area.bottom() - 180)
+        w._set_mode("clock")
+        self.assertTrue(area.contains(w.geometry()), w.geometry())
+
+    def test_restaurar_respeta_donde_la_dejaste(self):
+        area = app.primaryScreen().availableGeometry()
+        w = self.window()
+        spot = QPoint(area.left() - 60, 100)        # asomada a propósito
+        w.move(spot)
+        w._restore()
+        self.assertEqual(w.pos(), spot)
+
+    def test_abrir_como_reloj_donde_quedo_el_compacto(self):
+        screen = app.primaryScreen().geometry()
+        w = self.window(pos=[100, screen.bottom() - 160])   # números fuera de la pantalla
+        self.assertTrue(screen.contains(w.geometry()), w.geometry())
+
+    def test_doble_click_al_volver_no_borra_cuanto_te_pasaste(self):
+        for mode in ("clock", "compact"):
+            with self.subTest(mode):
+                w = self.window(1, mode=mode)
+                w._start()
+                self.advance(w, 90)
+                if mode == "clock":
+                    scale, ox, oy = w._geometry()
+                    self.double_click(w, QPoint(int(ox + c.BTN_CX * scale),
+                                                int(oy + c.BTN_CY * scale)))
+                else:
+                    self.double_click(w.play_btn, w.play_btn.rect().center())
+                self.assertEqual((w.running, w.time_lbl.text()), (False, "+00:30"))
+
+    def test_volver_a_cero_del_menu_solo_en_pausa(self):
+        w = self.window()
+        self.assertFalse(w.act_reset.isEnabled())
+        w._start()
+        self.advance(w, 100)
+        self.assertFalse(w.act_reset.isEnabled())
+        w._toggle()
+        self.assertTrue(w.act_reset.isEnabled())
+
+    def test_carteles_de_ayuda(self):
+        w = self.window()
+        self.assertTrue(w.testAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips))
+        self.assertEqual(w.toolTip(), "Click derecho: más opciones")
+        w._start()
+        self.assertRegex(w.toolTip(), r"^Volvés a las \d\d:\d\d\nClick derecho: más opciones$")
+        self.assertIn("flechita", w.pin_btn.toolTip())
+        w._set_mode("compact")
+        self.assertNotIn("Click derecho", w.toolTip())
+        self.assertIn("flechita", w.pin_btn.toolTip())
+
+    def test_silenciada_los_avisos_no_suenan(self):
+        with mock.patch.object(c.platform, "system", return_value="Windows"), \
+                mock.patch.object(c, "win_silent_message", create=True) as silent:
+            for mute in (False, True):
+                w = self.window(1, mute=mute)
+                w._start()
+                self.advance(w, 60)
+                self.assertEqual(len(w.tray.messages), 0 if mute else 1)
+                self.assertEqual(silent.call_count, 1 if mute else 0)
+
+    @unittest.skipUnless(sys.platform == "win32", "solo Windows")
+    def test_aviso_silencioso_en_windows(self):
+        tray = c.QSystemTrayIcon(c.app_icon())
+        tray.show()
+        self.addCleanup(tray.hide)
+        QTest.qWait(500)
+        self.assertTrue(c.win_silent_message("Prueba", "Sin sonido", False))
 
     def test_fijada_se_vuelve_visible_cuando_te_pasas(self):
         w = self.window(1)
@@ -299,6 +512,25 @@ class Configuracion(Base):
             self.assertEqual(c.load_config(), default, text)
 
 
+    def test_si_no_se_pudo_leer_no_se_guarda_encima(self):
+        saved = '{"max_minutes": 12, "mute": true, "mode": "compact", "pos": [5, 6]}'
+        self.cfg.write_text(saved)
+        with mock.patch.object(Path, "read_text", side_effect=PermissionError):
+            cfg = c.load_config()                   # el antivirus la tenía tomada
+            c.save_config(pos=[1, 2])
+        self.assertEqual(self.cfg.read_text(), saved)
+        dlg = c.SetupDialog(cfg["max_minutes"], cfg["mute"], cfg["mode"])
+        dlg.inp.setText("20")                       # solo se guarda lo que se eligió
+        dlg._ok()
+        self.assertEqual(json.loads(self.cfg.read_text()),
+                         {"max_minutes": 20, "mute": True, "mode": "compact", "pos": [5, 6]})
+
+    def test_un_archivo_roto_se_repara_al_guardar(self):
+        self.cfg.write_text("{")
+        c.save_config(pos=[1, 2])
+        self.assertEqual(c.load_config()["pos"], [1, 2])
+
+
 class Rendimiento(Base):
     """Queda abierto todo el día: en cada segundo solo se rehace lo que cambió."""
 
@@ -354,6 +586,89 @@ class Logo(unittest.TestCase):
             (Path(d) / "branding_60.png").touch()
             path, opacity = c.find_branding()
             self.assertEqual((path.name, opacity), ("branding_60.png", 0.6))
+
+
+    def test_un_logo_danado_deja_pasar_al_siguiente(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(c, "bundled_path", lambda n: Path(d) / n):
+            (Path(d) / "branding_25.jpg").write_bytes(b"esto no es una imagen")
+            w = c.StopwatchWindow(30)
+            self.addCleanup(w.deleteLater)
+            self.assertIsNone(w._branding_pix)
+            pix = c.QPixmap(8, 8)
+            pix.fill(Qt.GlobalColor.red)
+            pix.save(str(Path(d) / "branding_60.png"))
+            w = c.StopwatchWindow(30)
+            self.addCleanup(w.deleteLater)
+            self.assertIsNotNone(w._branding_pix)
+            self.assertEqual(w._branding_opacity, 0.6)
+
+
+class Canciones(unittest.TestCase):
+    def song(self, status):
+        return mock.Mock(**{"status.return_value": status})
+
+    def test_solo_se_sortea_entre_las_que_cargaron(self):
+        Status = c.QSoundEffect.Status
+        w = c.StopwatchWindow(30)
+        self.addCleanup(w.deleteLater)
+        good, bad = self.song(Status.Ready), self.song(Status.Error)
+        w.sounds = [bad, good]
+        for _ in range(30):
+            w._play_random_clip()
+        self.assertEqual((good.play.call_count, bad.play.call_count), (30, 0))
+        # Sin auriculares al abrir, ninguna figura cargada: se prueba igual
+        w.sounds = [bad]
+        w._play_random_clip()
+        bad.play.assert_called_once()
+
+
+class Armado(unittest.TestCase):
+    """Lo que build.bat dice que quedó adentro del .exe."""
+
+    def report(self, **files):
+        import incluidos
+        with tempfile.TemporaryDirectory() as d:
+            for name, data in files.items():
+                (Path(d) / name).write_bytes(data)
+            return ([f.name for f in incluidos.included(Path(d))],
+                    "\n".join(incluidos.report(Path(d))))
+
+    WAV = b"RIFF\0\0\0\0WAVEfmt "
+    SONGS = {"Cancion_1.wav": WAV, "Cancion_2.wav": WAV}
+
+    def test_todo_en_orden(self):
+        names, text = self.report(**self.SONGS, **{"branding_60.png": b"x",
+                                                   "branding_00.jpg": b"x"})
+        self.assertEqual(names, ["Cancion_1.wav", "Cancion_2.wav",
+                                 "branding_00.jpg", "branding_60.png"])
+        self.assertIn("branding_60.png", text)
+        self.assertIn("60%", text)
+        self.assertNotIn("AVISO", text)
+
+    def test_avisa_lo_que_falta(self):
+        names, text = self.report(**{"branding_00.jpg": b"x", "Cancion_1.wav": self.WAV})
+        self.assertIn("AVISO: falta Cancion_2.wav", text)
+        self.assertNotIn("falta Cancion_1.wav", text)
+        self.assertIn("AVISO: sin logo", text)
+
+    def test_avisa_los_nombres_parecidos_que_no_entran(self):
+        names, text = self.report(**{
+            "branding_60.jpg.png": b"x", "Cancion_1.wav.wav": self.WAV,
+            "Cancion_2.mp3": b"x", "branding 25.jpg": b"x"})
+        self.assertEqual(names, [])
+        self.assertIn('"branding_60.jpg.png" no entra: renombralo a "branding_60.png"', text)
+        self.assertIn('"Cancion_1.wav.wav" no entra: renombralo a "Cancion_1.wav"', text)
+        self.assertIn('"Cancion_2.mp3" no entra', text)
+        self.assertIn('"branding 25.jpg" no entra', text)
+
+    def test_avisa_un_mp3_con_nombre_de_wav(self):
+        _, text = self.report(**{**self.SONGS, "Cancion_1.wav": b"ID3" + bytes(50)})
+        self.assertIn('AVISO: "Cancion_1.wav" no es un WAV', text)
+
+    def test_avisa_si_hay_mas_de_un_logo(self):
+        _, text = self.report(**self.SONGS, **{"branding_25.jpg": b"x", "branding_60.png": b"x"})
+        self.assertIn("AVISO: hay mas de un logo", text)
 
 
 class Instancia(unittest.TestCase):
